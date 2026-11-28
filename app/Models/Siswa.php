@@ -29,6 +29,11 @@ class Siswa extends Model
         'tanggal_diterima',
     ];
 
+    public function fotoSiswa()
+    {
+        return $this->hasOne(FotoSiswa::class, 'siswa_id');
+    }
+
     public function kelas()
     {
         return $this->belongsTo(Kelas::class, 'kelas_id');

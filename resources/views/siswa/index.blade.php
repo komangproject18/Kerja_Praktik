@@ -222,9 +222,9 @@
                                     {{-- FOTO --}}
                                     <td>
 
-                                        @if ($item->foto)
+                                        @if ($item->foto_siswa_exists)
 
-                                            <img src="{{ asset('storage/' . $item->foto) }}" alt="{{ $item->nama }}" style="
+                                            <img src="{{ route('siswa.foto', $item->id) }}" alt="{{ $item->nama }}" style="
                                                                 width: 42px;
                                                                 height: 52px;
                                                                 object-fit: cover;

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Imports\SiswaImport;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Models\Siswa;
+use App\Models\FotoSiswa;
 use App\Models\Kelas;
 use App\Models\OrangTua;
 use App\Models\Wali;
@@ -12,7 +13,6 @@ use App\Models\TahunAjaran;
 use App\Models\RiwayatKelas;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 class SiswaController extends Controller
 {
@@ -21,6 +21,7 @@ class SiswaController extends Controller
         $kelas = Kelas::orderBy('nama_kelas', 'asc')->get();
 
         $siswa = Siswa::with('kelas')
+            ->withExists('fotoSiswa')
             ->where('status_siswa', 'Aktif')
 
             ->when($request->search, function ($query) use ($request) {
@@ -176,17 +177,10 @@ class SiswaController extends Controller
             }
         }
 
-        $fotoPath = null;
-
-        if ($request->hasFile('foto')) {
-            $fotoPath = $request->file('foto')->store('siswa', 'public');
-        }
-
-        DB::transaction(function () use ($request, $adaOrangTua, $adaWali, $fotoPath, $tahunAjaranAktif) {
+        DB::transaction(function () use ($request, $adaOrangTua, $adaWali, $tahunAjaranAktif) {
             $siswa = Siswa::create([
                 'nama' => $request->nama,
                 'nik' => $request->nik,
-                'foto' => $fotoPath,
                 'nis' => $request->nis,
                 'nisn' => $request->nisn,
                 'tempat_lahir' => $request->tempat_lahir,
@@ -202,6 +196,10 @@ class SiswaController extends Controller
                 'tanggal_diterima' => $request->tanggal_diterima,
                 'status_siswa' => 'Aktif',
             ]);
+
+            if ($request->hasFile('foto')) {
+                FotoSiswa::simpan($siswa, $request->file('foto'));
+            }
 
             if ($adaOrangTua) {
                 OrangTua::create([
@@ -246,14 +244,31 @@ class SiswaController extends Controller
 
     public function show($id)
     {
-        $siswa = Siswa::with(['kelas', 'orangTua', 'wali','riwayatKelas.kelas', 'riwayatKelas.tahunAjaran',])->findOrFail($id);
+        $siswa = Siswa::with(['kelas', 'orangTua', 'wali','riwayatKelas.kelas', 'riwayatKelas.tahunAjaran',])->withExists('fotoSiswa')->findOrFail($id);
 
         return view('siswa.show', compact('siswa'));
     }
 
+    public function foto($id)
+    {
+        $foto = FotoSiswa::where('siswa_id', $id)->firstOrFail();
+
+        abort_unless(in_array($foto->mime_type, [
+            'image/jpeg',
+            'image/png',
+            'image/webp',
+        ], true), 404);
+
+        return response($foto->foto, 200, [
+            'Content-Type' => $foto->mime_type,
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
     public function edit($id)
     {
-        $siswa = Siswa::with(['orangTua', 'wali'])->findOrFail($id);
+        $siswa = Siswa::with(['orangTua', 'wali'])->withExists('fotoSiswa')->findOrFail($id);
         $kelas = Kelas::orderBy('nama_kelas', 'asc')->get();
 
         return view('siswa.edit', compact('siswa', 'kelas'));
@@ -329,18 +344,6 @@ class SiswaController extends Controller
             'pekerjaan_wali.min' => 'Pekerjaan wali minimal 3 karakter.',
         ]);
 
-        $fotoPath = $siswa->foto;
-
-        if ($request->hasFile('foto')) {
-            $fotoBaru = $request->file('foto')->store('siswa', 'public');
-
-            if ($siswa->foto) {
-                Storage::disk('public')->delete($siswa->foto);
-            }
-
-            $fotoPath = $fotoBaru;
-        }
-
         $adaOrangTua = $request->filled('nama_ayah') || $request->filled('nama_ibu');
         $adaWali = $request->filled('nama_wali');
 
@@ -352,11 +355,10 @@ class SiswaController extends Controller
                 ]);
         }
 
-        DB::transaction(function () use ($request, $siswa, $adaOrangTua, $adaWali, $fotoPath) {
+        DB::transaction(function () use ($request, $siswa, $adaOrangTua, $adaWali) {
             $siswa->update([
                 'nama' => $request->nama,
                 'nik' => $request->nik,
-                'foto' => $fotoPath,
                 'nis' => $request->nis,
                 'nisn' => $request->nisn,
                 'tempat_lahir' => $request->tempat_lahir,
@@ -371,6 +373,10 @@ class SiswaController extends Controller
                 'kelas_id' => $request->kelas_id,
                 'tanggal_diterima' => $request->tanggal_diterima,
             ]);
+
+            if ($request->hasFile('foto')) {
+                FotoSiswa::simpan($siswa, $request->file('foto'));
+            }
 
             if ($adaOrangTua) {
                 OrangTua::updateOrCreate(
@@ -416,9 +422,6 @@ class SiswaController extends Controller
             DB::transaction(function () use ($siswa) {
                 OrangTua::where('siswa_id', $siswa->id)->delete();
                 Wali::where('siswa_id', $siswa->id)->delete();
-                if ($siswa->foto) {
-                    Storage::disk('public')->delete($siswa->foto);
-                }
                 $siswa->delete();
             });
 
@@ -469,19 +472,11 @@ class SiswaController extends Controller
         }
 
         if ($request->action === 'hapus') {
-            $fotoSiswa = Siswa::whereIn('id', $selectedIds)
-                ->pluck('foto')
-                ->filter();
-
             DB::transaction(function () use ($selectedIds) {
                 OrangTua::whereIn('siswa_id', $selectedIds)->delete();
                 Wali::whereIn('siswa_id', $selectedIds)->delete();
                 Siswa::whereIn('id', $selectedIds)->delete();
             });
-
-            foreach ($fotoSiswa as $foto) {
-                Storage::disk('public')->delete($foto);
-            }
 
             return back()->with(
                 'success',

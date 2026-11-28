@@ -4,12 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\Mutasi;
 use App\Models\Siswa;
+use App\Models\FotoSiswa;
 use App\Models\Kelas;
 use App\Models\TahunAjaran;
 use App\Models\RiwayatKelas;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 class MutasiController extends Controller
 {
@@ -40,17 +40,13 @@ class MutasiController extends Controller
             'nik' => 'required|string|unique:siswa,nik',
             'nis' => 'nullable|string|max:50|unique:siswa,nis',
             'nisn' => 'nullable|string|max:50|unique:siswa,nisn',
-
             'jenis_kelamin' => 'nullable|in:Laki-laki,Perempuan',
             'tempat_lahir' => 'nullable|string|max:100',
             'tanggal_lahir' => 'nullable|date',
-
             'kelas_id' => 'required|exists:kelas,id',
             'tanggal_mutasi' => 'required|date',
-
             'sekolah_asal_tujuan' => 'required|string|max:150',
             'keterangan' => 'nullable|string',
-
             'foto' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
         ], [
             'nama.required' => 'Nama siswa wajib diisi.',
@@ -75,63 +71,45 @@ class MutasiController extends Controller
                 );
         }
 
-        $fotoPath = null;
+        DB::transaction(function () use ($request, $tahunAjaranAktif) {
+            $siswa = Siswa::create([
+                'nama' => $request->nama,
+                'nik' => $request->nik,
+                'nis' => $request->nis,
+                'nisn' => $request->nisn,
+                'tempat_lahir' => $request->tempat_lahir,
+                'tanggal_lahir' => $request->tanggal_lahir,
+                'jenis_kelamin' => $request->jenis_kelamin,
+                'asal_sekolah' => $request->sekolah_asal_tujuan,
+                'kelas_id' => $request->kelas_id,
+                'tanggal_diterima' => $request->tanggal_mutasi,
+                'status_siswa' => 'Aktif',
+            ]);
 
-        if ($request->hasFile('foto')) {
-            $fotoPath = $request->file('foto')->store('siswa', 'public');
-        }
-
-        try {
-            DB::transaction(function () use ($request, $fotoPath, $tahunAjaranAktif) {
-
-                $siswa = Siswa::create([
-                    'nama' => $request->nama,
-                    'nik' => $request->nik,
-                    'foto' => $fotoPath,
-
-                    'nis' => $request->nis,
-                    'nisn' => $request->nisn,
-
-                    'tempat_lahir' => $request->tempat_lahir,
-                    'tanggal_lahir' => $request->tanggal_lahir,
-                    'jenis_kelamin' => $request->jenis_kelamin,
-
-                    'asal_sekolah' => $request->sekolah_asal_tujuan,
-
-                    'kelas_id' => $request->kelas_id,
-                    'tanggal_diterima' => $request->tanggal_mutasi,
-
-                    'status_siswa' => 'Aktif',
-                ]);
-
-                Mutasi::create([
-                    'siswa_id' => $siswa->id,
-                    'kelas_id' => $request->kelas_id,
-                    'jenis_mutasi' => 'Masuk',
-                    'tanggal_mutasi' => $request->tanggal_mutasi,
-                    'sekolah_asal_tujuan' => $request->sekolah_asal_tujuan,
-                    'keterangan' => $request->keterangan,
-                ]);
-
-                RiwayatKelas::updateOrCreate(
-                    [
-                        'siswa_id' => $siswa->id,
-                        'kelas_id' => $request->kelas_id,
-                        'tahun_ajaran_id' => $tahunAjaranAktif->id,
-                    ],
-                    [
-                        'keterangan' => 'Mutasi Masuk',
-                    ]
-                );
-            });
-        } catch (\Throwable $e) {
-
-            if ($fotoPath) {
-                Storage::disk('public')->delete($fotoPath);
+            if ($request->hasFile('foto')) {
+                FotoSiswa::simpan($siswa, $request->file('foto'));
             }
 
-            throw $e;
-        }
+            Mutasi::create([
+                'siswa_id' => $siswa->id,
+                'kelas_id' => $request->kelas_id,
+                'jenis_mutasi' => 'Masuk',
+                'tanggal_mutasi' => $request->tanggal_mutasi,
+                'sekolah_asal_tujuan' => $request->sekolah_asal_tujuan,
+                'keterangan' => $request->keterangan,
+            ]);
+
+            RiwayatKelas::updateOrCreate(
+                [
+                    'siswa_id' => $siswa->id,
+                    'kelas_id' => $request->kelas_id,
+                    'tahun_ajaran_id' => $tahunAjaranAktif->id,
+                ],
+                [
+                    'keterangan' => 'Mutasi Masuk',
+                ]
+            );
+        });
 
         return redirect()
             ->route('mutasi.index')
