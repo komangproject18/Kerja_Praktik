@@ -56,10 +56,10 @@
             <div class="form-group">
     <label class="form-label">Foto Siswa</label>
 
-    @if ($siswa->foto)
+    @if ($siswa->foto_siswa_exists)
         <div style="margin-bottom: 12px;">
             <img
-                src="{{ asset('storage/' . $siswa->foto) }}"
+                src="{{ route('siswa.foto', $siswa->id) }}"
                 alt="Foto {{ $siswa->nama }}"
                 style="
                     width: 100px;
